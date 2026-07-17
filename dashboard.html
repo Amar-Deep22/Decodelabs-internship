@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Simple IoT Dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<!-- Chart.js library - lets us draw the line chart easily -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.4/chart.umd.min.js"></script>
+
+<style>
+  /* ---------- Basic page styling ---------- */
+  body {
+    font-family: Arial, sans-serif;
+    background-color: #f5f6fa;
+    color: #2c3e50;
+    margin: 0;
+    padding: 20px;
+  }
+
+  .container {
+    max-width: 900px;
+    margin: 0 auto;
+  }
+
+  h1 {
+    text-align: center;
+    color: #2c3e50;
+  }
+
+  p.subtitle {
+    text-align: center;
+    color: #7f8c8d;
+    margin-bottom: 30px;
+  }
+
+  /* ---------- Sensor cards ---------- */
+  .cards {
+    display: flex;
+    gap: 15px;
+    flex-wrap: wrap;
+    justify-content: center;
+    margin-bottom: 30px;
+  }
+
+  .card {
+    background: white;
+    border: 1px solid #dcdde1;
+    border-radius: 8px;
+    padding: 15px 25px;
+    text-align: center;
+    min-width: 140px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+  }
+
+  .card h3 {
+    margin: 0 0 8px 0;
+    font-size: 14px;
+    color: #7f8c8d;
+    font-weight: normal;
+  }
+
+  .card .reading {
+    font-size: 28px;
+    font-weight: bold;
+    color: #2c3e50;
+  }
+
+  /* ---------- Section boxes ---------- */
+  .section {
+    background: white;
+    border: 1px solid #dcdde1;
+    border-radius: 8px;
+    padding: 20px;
+    margin-bottom: 25px;
+  }
+
+  .section h2 {
+    margin-top: 0;
+    font-size: 18px;
+    color: #2c3e50;
+  }
+
+  /* ---------- Table ---------- */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 10px;
+  }
+
+  th, td {
+    padding: 8px 10px;
+    text-align: left;
+    border-bottom: 1px solid #ecf0f1;
+    font-size: 14px;
+  }
+
+  th {
+    background-color: #f5f6fa;
+    color: #7f8c8d;
+  }
+
+  /* ---------- Alert box ---------- */
+  #alertBox {
+    padding: 12px 15px;
+    border-radius: 6px;
+    font-weight: bold;
+    text-align: center;
+  }
+
+  .status-ok {
+    background-color: #eafaf1;
+    color: #27ae60;
+    border: 1px solid #27ae60;
+  }
+
+  .status-alert {
+    background-color: #fdecea;
+    color: #e74c3c;
+    border: 1px solid #e74c3c;
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+
+  <h1>Simple IoT Dashboard</h1>
+  <p class="subtitle">Shows live sensor readings using a chart and a table</p>
+
+  <!-- ---------- Sensor cards: big numbers, easy to read at a glance ---------- -->
+  <div class="cards">
+    <div class="card">
+      <h3>Temperature</h3>
+      <div class="reading" id="tempReading">-- °C</div>
+    </div>
+    <div class="card">
+      <h3>Humidity</h3>
+      <div class="reading" id="humReading">-- %</div>
+    </div>
+    <div class="card">
+      <h3>Light Level</h3>
+      <div class="reading" id="lightReading">-- %</div>
+    </div>
+  </div>
+
+  <!-- ---------- Chart section ---------- -->
+  <div class="section">
+    <h2>Sensor Readings Over Time</h2>
+    <canvas id="sensorChart" height="100"></canvas>
+  </div>
+
+  <!-- ---------- Simple automation rule ---------- -->
+  <div class="section">
+    <h2>Automation Rule</h2>
+    <p>If Temperature goes above 28°C, an alert is shown below.</p>
+    <div id="alertBox" class="status-ok">Status: Normal</div>
+  </div>
+
+  <!-- ---------- Table of past readings ---------- -->
+  <div class="section">
+    <h2>Recent Readings</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Time</th>
+          <th>Temperature (°C)</th>
+          <th>Humidity (%)</th>
+          <th>Light (%)</th>
+        </tr>
+      </thead>
+      <tbody id="tableBody">
+        <!-- Rows get added here automatically by JavaScript -->
+      </tbody>
+    </table>
+  </div>
+
+</div>
+
+<script>
+  /* ============================================================
+     SIMPLE IoT DASHBOARD - explained step by step
+     ============================================================
+     1. Every 2 seconds, we generate a new sensor reading
+        (in a real project, this would come from your ESP32 instead)
+     2. We update the 3 cards at the top
+     3. We add a new point to the chart
+     4. We add a new row to the table
+     5. We check the automation rule (temperature > 28)
+     ============================================================ */
+
+  // Keep track of how many readings we've stored, so the chart
+  // doesn't grow forever (we only keep the last 10 points)
+  const MAX_POINTS = 10;
+
+  // Arrays to store our chart data
+  let timeLabels = [];
+  let tempData = [];
+  let humData = [];
+  let lightData = [];
+
+  // Set up the chart using Chart.js
+  const ctx = document.getElementById('sensorChart').getContext('2d');
+  const sensorChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: timeLabels,
+      datasets: [
+        {
+          label: 'Temperature (°C)',
+          data: tempData,
+          borderColor: '#e74c3c',
+          backgroundColor: 'rgba(231, 76, 60, 0.1)',
+          tension: 0.3
+        },
+        {
+          label: 'Humidity (%)',
+          data: humData,
+          borderColor: '#3498db',
+          backgroundColor: 'rgba(52, 152, 219, 0.1)',
+          tension: 0.3
+        },
+        {
+          label: 'Light (%)',
+          data: lightData,
+          borderColor: '#f39c12',
+          backgroundColor: 'rgba(243, 156, 18, 0.1)',
+          tension: 0.3
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { position: 'top' }
+      }
+    }
+  });
+
+  // This function creates one fake sensor reading.
+  // Replace this with a fetch() call to your ESP32 for real data.
+  function getNewReading() {
+    const temperature = (20 + Math.random() * 15).toFixed(1); // 20 to 35
+    const humidity = (30 + Math.random() * 40).toFixed(1);    // 30 to 70
+    const light = (Math.random() * 100).toFixed(0);           // 0 to 100
+    return { temperature, humidity, light };
+  }
+
+  // This function updates everything on the page with a new reading
+  function updateDashboard() {
+    const reading = getNewReading();
+    const now = new Date().toLocaleTimeString();
+
+    // 1. Update the big number cards
+    document.getElementById('tempReading').textContent = reading.temperature + ' °C';
+    document.getElementById('humReading').textContent = reading.humidity + ' %';
+    document.getElementById('lightReading').textContent = reading.light + ' %';
+
+    // 2. Add new data to the chart, and remove the oldest point if too many
+    timeLabels.push(now);
+    tempData.push(reading.temperature);
+    humData.push(reading.humidity);
+    lightData.push(reading.light);
+
+    if (timeLabels.length > MAX_POINTS) {
+      timeLabels.shift();
+      tempData.shift();
+      humData.shift();
+      lightData.shift();
+    }
+    sensorChart.update();
+
+    // 3. Add a new row to the table (newest reading on top)
+    const tableBody = document.getElementById('tableBody');
+    const newRow = document.createElement('tr');
+    newRow.innerHTML =
+      '<td>' + now + '</td>' +
+      '<td>' + reading.temperature + '</td>' +
+      '<td>' + reading.humidity + '</td>' +
+      '<td>' + reading.light + '</td>';
+    tableBody.insertBefore(newRow, tableBody.firstChild);
+
+    // Keep the table from getting too long
+    while (tableBody.rows.length > MAX_POINTS) {
+      tableBody.deleteRow(tableBody.rows.length - 1);
+    }
+
+    // 4. Check our simple automation rule
+    const alertBox = document.getElementById('alertBox');
+    if (parseFloat(reading.temperature) > 28) {
+      alertBox.textContent = 'Status: ALERT - Temperature is above 28°C!';
+      alertBox.className = 'status-alert';
+    } else {
+      alertBox.textContent = 'Status: Normal';
+      alertBox.className = 'status-ok';
+    }
+  }
+
+  // Run once immediately, then repeat every 2 seconds
+  updateDashboard();
+  setInterval(updateDashboard, 2000);
+</script>
+
+</body>
+</html>
